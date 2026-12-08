@@ -1,4 +1,3 @@
-// src/models/User.js
 
 import mongoose from "mongoose";
 
@@ -82,16 +81,30 @@ const userSchema = new mongoose.Schema(
     },
 
     googleId: {
-  type: String,
-  unique: true,
-  sparse: true,
-  default: undefined,
-},
+      type: String,
+      unique: true,
+      sparse: true,
+      default: undefined,
+    },
 
+    // User role
     role: {
       type: String,
-      enum: ["student", "admin"],
+      enum: ["student", "teacher", "admin"],
       default: "student",
+      required: true,
+    },
+
+    // Teacher approval status
+    teacherStatus: {
+      type: String,
+      enum: [
+        "not_requested",
+        "pending",
+        "approved",
+        "rejected",
+      ],
+      default: "not_requested",
     },
 
     preferences: {
@@ -104,7 +117,6 @@ const userSchema = new mongoose.Schema(
       default: () => ({}),
     },
 
-    // Password reset
     passwordResetToken: {
       type: String,
       default: null,

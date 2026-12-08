@@ -1,36 +1,41 @@
-import { OAuth2Client } from 'google-auth-library';
+
+import { OAuth2Client } from "google-auth-library";
 
 import {
   loginSchema,
   registerSchema,
-} from '../validators/auth.validator.js';
+  googleLoginSchema,
+} from "../validators/auth.validator.js";
 
 import {
   loginUser,
   registerUser,
   googleLoginUser,
-} from '../services/auth.service.js';
+} from "../services/auth.service.js";
 
-import { publicUser } from '../utils/sanitize.js';
+import { publicUser } from "../utils/sanitize.js";
 
-const COOKIE_NAME = 'studytrack_token';
+const COOKIE_NAME = "studytrack_token";
 
 const googleClient = new OAuth2Client(
   process.env.GOOGLE_CLIENT_ID
 );
 
+// Set authentication cookie
 function setAuthCookie(res, token) {
-  const isProduction = process.env.NODE_ENV === 'production';
+  const isProduction =
+    process.env.NODE_ENV === "production";
 
   res.cookie(COOKIE_NAME, token, {
     httpOnly: true,
     secure: isProduction,
-    sameSite: isProduction ? 'none' : 'lax',
+    sameSite: isProduction ? "none" : "lax",
     maxAge: 7 * 24 * 60 * 60 * 1000,
-    path: '/',
+    path: "/",
   });
 }
 
+// Register Student or Teacher
 export async function register(req, res) {
   const payload = registerSchema.parse(req.body);
 
@@ -38,13 +43,14 @@ export async function register(req, res) {
 
   setAuthCookie(res, result.token);
 
-  res.status(201).json({
+  return res.status(201).json({
     success: true,
-    message: 'Registration successful.',
+    message: "Registration successful.",
     user: result.user,
   });
 }
 
+// Login existing user
 export async function login(req, res) {
   const payload = loginSchema.parse(req.body);
 
@@ -52,32 +58,39 @@ export async function login(req, res) {
 
   setAuthCookie(res, result.token);
 
-  res.json({
+  return res.json({
     success: true,
-    message: 'Login successful.',
+    message: "Login successful.",
     user: result.user,
   });
 }
 
-// Google login
+// Google Login / Registration
 export async function googleLogin(req, res) {
-  const { credential } = req.body || {};
+  const validation = googleLoginSchema.safeParse(
+    req.body || {}
+  );
 
-  if (!credential || typeof credential !== 'string') {
+  if (!validation.success) {
     return res.status(400).json({
       success: false,
-      message: 'Google credential is required.',
+      message: "Invalid Google credential or role.",
+      errors: validation.error.issues,
     });
   }
+
+  const { credential, role } = validation.data;
 
   const clientId = process.env.GOOGLE_CLIENT_ID;
 
   if (!clientId) {
-    console.error('GOOGLE_CLIENT_ID is not configured.');
+    console.error(
+      "GOOGLE_CLIENT_ID is not configured."
+    );
 
     return res.status(500).json({
       success: false,
-      message: 'Google login is not configured.',
+      message: "Google login is not configured.",
     });
   }
 
@@ -90,15 +103,18 @@ export async function googleLogin(req, res) {
     });
 
     payload = ticket.getPayload();
+
   } catch (error) {
     console.error(
-      'Google credential verification failed:',
-      error instanceof Error ? error.message : 'Unknown error'
+      "Google credential verification failed:",
+      error instanceof Error
+        ? error.message
+        : "Unknown error"
     );
 
     return res.status(401).json({
       success: false,
-      message: 'Invalid or expired Google credential.',
+      message: "Invalid or expired Google credential.",
     });
   }
 
@@ -109,46 +125,52 @@ export async function googleLogin(req, res) {
   ) {
     return res.status(401).json({
       success: false,
-      message: 'Google account verification failed.',
+      message: "Google account verification failed.",
     });
   }
 
-  // This service must find or create the user and generate
-  // a StudyTrack JWT using the same logic as regular login.
   const result = await googleLoginUser({
     googleId: payload.sub,
     email: payload.email.toLowerCase(),
-    name: payload.name || payload.email.split('@')[0],
-    picture: payload.picture || '',
+    name:
+      payload.name ||
+      payload.email.split("@")[0],
+    picture: payload.picture || "",
+
+    // Only use when creating a new account
+    role,
   });
 
   setAuthCookie(res, result.token);
 
   return res.status(200).json({
     success: true,
-    message: 'Google login successful.',
+    message: "Google login successful.",
     user: result.user,
   });
 }
 
+// Logout
 export function logout(req, res) {
-  const isProduction = process.env.NODE_ENV === 'production';
+  const isProduction =
+    process.env.NODE_ENV === "production";
 
   res.clearCookie(COOKIE_NAME, {
     httpOnly: true,
     secure: isProduction,
-    sameSite: isProduction ? 'none' : 'lax',
-    path: '/',
+    sameSite: isProduction ? "none" : "lax",
+    path: "/",
   });
 
-  res.json({
+  return res.json({
     success: true,
-    message: 'Logged out successfully.',
+    message: "Logged out successfully.",
   });
 }
 
+// Get authenticated user
 export function me(req, res) {
-  res.json({
+  return res.json({
     success: true,
     user: publicUser(req.user),
   });

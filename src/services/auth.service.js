@@ -1,3 +1,4 @@
+
 import bcrypt from 'bcryptjs';
 import crypto from 'node:crypto';
 
@@ -5,8 +6,47 @@ import { User } from '../models/User.js';
 import { signAuthToken } from '../utils/jwt.js';
 import { publicUser } from '../utils/sanitize.js';
 
-export async function registerUser({ name, email, password }) {
+// Allowed roles for public registration
+const ALLOWED_REGISTRATION_ROLES = [
+  'student',
+  'teacher',
+];
+
+// Validate registration role
+function validateRegistrationRole(role) {
+  if (!ALLOWED_REGISTRATION_ROLES.includes(role)) {
+    const error = new Error('Invalid registration role.');
+    error.statusCode = 400;
+    throw error;
+  }
+
+  return role;
+}
+
+// Common authentication response
+function createAuthResponse(user) {
+  const token = signAuthToken({
+    userId: user._id.toString(),
+    role: user.role,
+  });
+
+  return {
+    token,
+    user: publicUser(user),
+  };
+}
+
+// Register Student or Teacher
+export async function registerUser({
+  name,
+  email,
+  password,
+  role = 'student',
+}) {
   const normalizedEmail = email.trim().toLowerCase();
+
+  // Validate role received from frontend
+  const validatedRole = validateRegistrationRole(role);
 
   const existingUser = await User.findOne({
     email: normalizedEmail,
@@ -26,19 +66,13 @@ export async function registerUser({ name, email, password }) {
     name,
     email: normalizedEmail,
     passwordHash,
+    role: validatedRole,
   });
 
-  const token = signAuthToken({
-    userId: user._id.toString(),
-    role: user.role,
-  });
-
-  return {
-    token,
-    user: publicUser(user),
-  };
+  return createAuthResponse(user);
 }
 
+// Login existing user
 export async function loginUser({ email, password }) {
   const normalizedEmail = email.trim().toLowerCase();
 
@@ -46,7 +80,7 @@ export async function loginUser({ email, password }) {
     email: normalizedEmail,
   }).select('+passwordHash');
 
-  // Use the same message for missing users and wrong passwords.
+  // Same message for missing users and wrong passwords
   if (
     !user ||
     !user.passwordHash ||
@@ -57,22 +91,16 @@ export async function loginUser({ email, password }) {
     throw error;
   }
 
-  const token = signAuthToken({
-    userId: user._id.toString(),
-    role: user.role,
-  });
-
-  return {
-    token,
-    user: publicUser(user),
-  };
+  // Role is retrieved from MongoDB
+  return createAuthResponse(user);
 }
 
-// Google login: find an existing account or create a new one.
+// Google login and registration
 export async function googleLoginUser({
   googleId,
   email,
   name,
+  role = 'student',
 }) {
   if (!googleId || !email) {
     const error = new Error(
@@ -82,14 +110,15 @@ export async function googleLoginUser({
     throw error;
   }
 
+  const validatedRole = validateRegistrationRole(role);
+
   const normalizedEmail = email.trim().toLowerCase();
 
-  // First, find an account already linked to this Google ID.
+  // Find an account already linked to Google
   let user = await User.findOne({ googleId });
 
   if (!user) {
-    // If this email already exists, link it to Google only if
-    // it has not already been linked to a different Google ID.
+    // Check whether the email already exists
     user = await User.findOne({
       email: normalizedEmail,
     });
@@ -103,32 +132,38 @@ export async function googleLoginUser({
         throw error;
       }
 
-      user.googleId = googleId;
-      await user.save();
-    } else {
-      // Generate a random password hash for accounts that use
-      // Google only, allowing schemas that require passwordHash.
-      // The random password itself is never stored or returned.
-      const randomPassword = crypto.randomBytes(32).toString('hex');
-      const passwordHash = await bcrypt.hash(randomPassword, 12);
+      // Require authenticated account linking instead of
+      // automatically linking accounts by email.
+      const error = new Error(
+        'Please sign in to your existing account before linking Google.'
+      );
+      error.statusCode = 409;
+      throw error;
 
+    } else {
+      // Generate random password for Google-only accounts
+      const randomPassword = crypto
+        .randomBytes(32)
+        .toString('hex');
+
+      const passwordHash = await bcrypt.hash(
+        randomPassword,
+        12
+      );
+
+      // Create new account with selected role
       user = await User.create({
-        name: name?.trim() || normalizedEmail.split('@')[0],
+        name: name?.trim() ||
+          normalizedEmail.split('@')[0],
+
         email: normalizedEmail,
         passwordHash,
         googleId,
+        role: validatedRole,
       });
     }
   }
 
-  // Use the same JWT format as ordinary StudyTrack login.
-  const token = signAuthToken({
-    userId: user._id.toString(),
-    role: user.role,
-  });
-
-  return {
-    token,
-    user: publicUser(user),
-  };
+  // Existing users retain their original database role
+  return createAuthResponse(user);
 }
