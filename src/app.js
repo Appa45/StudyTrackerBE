@@ -7,6 +7,10 @@ import cookieParser from "cookie-parser";
 
 import { env } from "./config/env.js";
 
+// ==========================================
+// EXISTING ROUTES
+// ==========================================
+
 import authRoutes from "./routes/auth.routes.js";
 import topicRoutes from "./routes/topic.routes.js";
 import dashboardRoutes from "./routes/dashboard.routes.js";
@@ -14,6 +18,17 @@ import settingsRoutes from "./routes/settings.routes.js";
 import userRoutes from "./routes/user.routes.js";
 import lessonRoutes from "./routes/lesson.routes.js";
 import aiRoutes from "./routes/ai.routes.js";
+
+// ==========================================
+// CLASS AND VIDEO ROUTES
+// ==========================================
+
+import classRoutes from "./routes/class.routes.js";
+import videoRoutes from "./routes/video.routes.js";
+
+// ==========================================
+// ERROR MIDDLEWARE
+// ==========================================
 
 import {
   errorHandler,
@@ -25,7 +40,10 @@ export const app = express();
 app.disable("x-powered-by");
 app.set("trust proxy", 1);
 
-// Normalize origins to avoid mismatches caused by trailing slashes.
+// ==========================================
+// NORMALIZE ORIGINS
+// ==========================================
+
 function normalizeOrigin(value) {
   if (!value) return null;
 
@@ -35,6 +53,10 @@ function normalizeOrigin(value) {
     return null;
   }
 }
+
+// ==========================================
+// ALLOWED FRONTEND ORIGINS
+// ==========================================
 
 const allowedOrigins = new Set(
   [
@@ -47,16 +69,22 @@ const allowedOrigins = new Set(
     .filter(Boolean)
 );
 
+// ==========================================
+// CORS CONFIGURATION
+// ==========================================
+
 const corsOptions = {
   origin(origin, callback) {
-    // Requests without an Origin header include server-to-server requests.
+    // Allow server-to-server requests and Postman
     if (!origin || allowedOrigins.has(origin)) {
       return callback(null, true);
     }
 
     console.error("CORS rejected origin:", origin);
 
-    return callback(new Error(`Origin not allowed by CORS: ${origin}`));
+    return callback(
+      new Error(`Origin not allowed by CORS: ${origin}`)
+    );
   },
 
   credentials: true,
@@ -78,31 +106,70 @@ const corsOptions = {
   maxAge: 86400,
 };
 
+// ==========================================
+// GLOBAL MIDDLEWARE
+// ==========================================
+
 app.use(helmet());
 app.use(cors(corsOptions));
 
 app.use(express.json({ limit: "100kb" }));
-app.use(express.urlencoded({ extended: false, limit: "100kb" }));
+
+app.use(
+  express.urlencoded({
+    extended: false,
+    limit: "100kb",
+  })
+);
+
 app.use(cookieParser());
 
-// Health check
+// ==========================================
+// HEALTH CHECK
+// ==========================================
+
 app.get("/api/health", (req, res) => {
-  res.json({
+  return res.status(200).json({
     success: true,
     service: "studytrack-backend",
     status: "ok",
   });
 });
 
-// API routes
+// ==========================================
+// EXISTING API ROUTES
+// ==========================================
+
 app.use("/api/auth", authRoutes);
 app.use("/api/users", userRoutes);
 app.use("/api/topics", topicRoutes);
 app.use("/api/dashboard", dashboardRoutes);
 app.use("/api/settings", settingsRoutes);
 app.use("/api/ai", aiRoutes);
+
+// ==========================================
+// CLASS MANAGEMENT ROUTES
+// ==========================================
+
+app.use("/api", classRoutes);
+
+// ==========================================
+// CLOUDINARY VIDEO ROUTES
+// ==========================================
+
+app.use("/api", videoRoutes);
+
+// ==========================================
+// EXISTING LESSON ROUTES
+// ==========================================
+
 app.use("/api", lessonRoutes);
 
-// Error handlers must come after all routes.
+// ==========================================
+// GLOBAL ERROR HANDLERS
+// ==========================================
+
+// Always register these after all API routes.
+
 app.use(notFoundHandler);
 app.use(errorHandler);

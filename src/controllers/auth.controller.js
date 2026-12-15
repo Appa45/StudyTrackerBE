@@ -26,6 +26,16 @@ function setAuthCookie(res, token) {
   const isProduction =
     process.env.NODE_ENV === "production";
 
+  console.log("========== AUTH COOKIE ==========");
+  console.log("Environment:", process.env.NODE_ENV);
+  console.log("Is production:", isProduction);
+  console.log("Token generated:", Boolean(token));
+  console.log("Cookie name:", COOKIE_NAME);
+
+  if (typeof token !== "string" || !token.trim()) {
+    throw new Error("Authentication token was not generated.");
+  }
+
   res.cookie(COOKIE_NAME, token, {
     httpOnly: true,
     secure: isProduction,
@@ -33,6 +43,13 @@ function setAuthCookie(res, token) {
     maxAge: 7 * 24 * 60 * 60 * 1000,
     path: "/",
   });
+
+  console.log(
+    "Set-Cookie header generated:",
+    Boolean(res.getHeader("Set-Cookie"))
+  );
+
+  console.log("=================================");
 }
 
 // Register Student or Teacher
@@ -56,15 +73,19 @@ export async function login(req, res) {
 
   const result = await loginUser(payload);
 
+  console.log("========== LOGIN ==========");
+  console.log("User ID:", result.user?.id);
+  console.log("User role:", result.user?.role);
+  console.log("Token available:", Boolean(result.token));
+
   setAuthCookie(res, result.token);
 
-  return res.json({
+  return res.status(200).json({
     success: true,
     message: "Login successful.",
     user: result.user,
   });
 }
-
 // Google Login / Registration
 export async function googleLogin(req, res) {
   const validation = googleLoginSchema.safeParse(
