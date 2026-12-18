@@ -129,6 +129,27 @@ const corsOptions = {
 
 app.use(helmet());
 
+// Temporary mobile authentication diagnostics
+app.use((req, res, next) => {
+  if (req.path.startsWith("/api/auth/mobile/")) {
+    console.log("[MOBILE AUTH]", {
+      method: req.method,
+      path: req.path,
+      origin: req.get("Origin") || "(not supplied)",
+      contentType: req.get("Content-Type"),
+    });
+
+    res.on("finish", () => {
+      console.log("[MOBILE AUTH RESPONSE]", {
+        path: req.path,
+        status: res.statusCode,
+      });
+    });
+  }
+
+  next();
+});
+
 app.use(cors(corsOptions));
 
 // Parse JSON request bodies
