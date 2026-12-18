@@ -170,6 +170,19 @@ app.use(
 // Required for HTTP-only authentication cookies
 app.use(cookieParser());
 
+app.use("/api/auth/mobile/consume", (req, res, next) => {
+  console.log("[MOBILE CONSUME]", {
+    hasBody: Boolean(req.body),
+    hasCode: typeof req.body?.code === "string",
+    codeLength:
+      typeof req.body?.code === "string"
+        ? req.body.code.length
+        : 0,
+  });
+
+  next();
+});
+
 // ==========================================
 // BROWSER ORIGIN VALIDATION
 // ==========================================
