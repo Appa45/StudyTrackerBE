@@ -30,3 +30,19 @@ export const googleLoginSchema = z.object({
   credential: z.string().trim().min(1),
   role: registrationRoleSchema.default('student'),
 });
+
+export const mobileExchangeSchema = z.object({
+  code: z.string().regex(/^[a-f0-9]{64}$/),
+});
+
+export const mobileSessionSchema = z.object({
+  refreshToken: z.string().regex(/^[a-f0-9]{96}$/),
+});
+
+export const mobileConsumeSchema = z.object({
+  code: z.string().regex(/^[a-f0-9]{64}$/),
+});
+
+export const mobileLogoutSchema = z.object({
+  refreshToken: z.string().regex(/^[a-f0-9]{96}$/),
+});

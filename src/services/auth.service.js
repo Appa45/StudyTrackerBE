@@ -1,9 +1,19 @@
-
 import bcrypt from 'bcryptjs';
 import crypto from 'node:crypto';
 
 import { User } from '../models/User.js';
-import { signAuthToken } from '../utils/jwt.js';
+import { RefreshToken } from '../models/RefreshToken.js';
+import { MobileAuthCode } from '../models/MobileAuthCode.js';
+
+import {
+  signAuthToken,
+  generateRefreshToken,
+  generateMobileAuthCode,
+  hashToken,
+  getRefreshTokenExpiry,
+  getMobileAuthCodeExpiry,
+} from '../utils/jwt.js';
+
 import { publicUser } from '../utils/sanitize.js';
 
 // Allowed roles for public registration
@@ -167,3 +177,280 @@ export async function googleLoginUser({
   // Existing users retain their original database role
   return createAuthResponse(user);
 }
+
+
+
+// ==========================================
+// MOBILE AUTHENTICATION SERVICES
+// ==========================================
+
+function createAuthError(message, statusCode = 401) {
+  const error = new Error(message);
+  error.statusCode = statusCode;
+  return error;
+}
+
+// ==========================================
+// 1. Generate one-time mobile authorization code
+// ==========================================
+
+export async function authorizeMobile(userId) {
+  const user = await User.findById(userId);
+
+  if (!user) {
+    throw createAuthError('User not found.');
+  }
+
+  const code = generateMobileAuthCode();
+
+  await MobileAuthCode.create({
+    user: user._id,
+    codeHash: hashToken(code),
+    purpose: 'exchange',
+    expiresAt: getMobileAuthCodeExpiry(),
+  });
+
+  return {
+    code,
+  };
+}
+
+// ==========================================
+// 2. Exchange authorization code for refresh token
+// ==========================================
+
+export async function exchangeMobileCode({ code }) {
+  // Atomically consume the one-time code
+  const authorization =
+    await MobileAuthCode.findOneAndDelete({
+      codeHash: hashToken(code),
+      purpose: 'exchange',
+      expiresAt: {
+        $gt: new Date(),
+      },
+    });
+
+  if (!authorization) {
+    throw createAuthError(
+      'Invalid or expired authorization code.'
+    );
+  }
+
+  const user = await User.findById(
+    authorization.user
+  );
+
+  if (!user) {
+    throw createAuthError('User not found.');
+  }
+
+  const refreshToken = generateRefreshToken();
+
+  await RefreshToken.create({
+    user: user._id,
+    tokenHash: hashToken(refreshToken),
+    expiresAt: getRefreshTokenExpiry(),
+    lastUsedAt: new Date(),
+  });
+
+  return {
+    refreshToken,
+    user: publicUser(user),
+  };
+}
+
+// ==========================================
+// 3. Restore mobile session when app opens
+// ==========================================
+
+export async function restoreMobileSession({
+  refreshToken,
+}) {
+  const currentTokenHash = hashToken(refreshToken);
+
+  const newRefreshToken = generateRefreshToken();
+
+  // Atomically validate and rotate refresh token
+  const session = await RefreshToken.findOneAndUpdate(
+    {
+      tokenHash: currentTokenHash,
+      revokedAt: null,
+      expiresAt: {
+        $gt: new Date(),
+      },
+    },
+    {
+      $set: {
+        tokenHash: hashToken(newRefreshToken),
+        lastUsedAt: new Date(),
+        expiresAt: getRefreshTokenExpiry(),
+      },
+    },
+    {
+      new: true,
+    }
+  );
+
+  if (!session) {
+    throw createAuthError(
+      'Mobile session expired or invalid.'
+    );
+  }
+
+  const user = await User.findById(session.user);
+
+  if (!user) {
+    await RefreshToken.findByIdAndUpdate(
+      session._id,
+      {
+        revokedAt: new Date(),
+      }
+    );
+
+    throw createAuthError('User not found.');
+  }
+
+  // Generate one-time code for restoring WebView
+  const sessionCode = generateMobileAuthCode();
+
+  await MobileAuthCode.create({
+    user: user._id,
+    codeHash: hashToken(sessionCode),
+    purpose: 'session',
+    refreshSession: session._id,
+    expiresAt: getMobileAuthCodeExpiry(),
+  });
+
+  return {
+    refreshToken: newRefreshToken,
+    sessionCode,
+    user: publicUser(user),
+  };
+}
+
+// ==========================================
+// 4. Restore WebView authentication cookie
+// ==========================================
+
+export async function consumeMobileSession({
+  code,
+}) {
+  const authorization =
+    await MobileAuthCode.findOneAndDelete({
+      codeHash: hashToken(code),
+      purpose: 'session',
+      expiresAt: {
+        $gt: new Date(),
+      },
+    });
+
+  if (!authorization) {
+    throw createAuthError(
+      'Invalid or expired session code.'
+    );
+  }
+
+  // Verify the mobile session has not been revoked
+  const session = await RefreshToken.findOne({
+    _id: authorization.refreshSession,
+    user: authorization.user,
+    revokedAt: null,
+    expiresAt: {
+      $gt: new Date(),
+    },
+  });
+
+  if (!session) {
+    throw createAuthError(
+      'Mobile session is no longer active.'
+    );
+  }
+
+  const user = await User.findById(
+    authorization.user
+  );
+
+  if (!user) {
+    throw createAuthError('User not found.');
+  }
+
+  const token = signAuthToken({
+    userId: user._id.toString(),
+    role: user.role,
+    sessionId: session._id.toString(),
+  });
+
+  return {
+    token,
+    user: publicUser(user),
+  };
+}
+
+// ==========================================
+// 5. Revoke mobile session during logout
+// ==========================================
+
+export async function revokeMobileSession({
+  refreshToken,
+}) {
+  const session = await RefreshToken.findOneAndUpdate(
+    {
+      tokenHash: hashToken(refreshToken),
+      revokedAt: null,
+    },
+    {
+      $set: {
+        revokedAt: new Date(),
+      },
+    },
+    {
+      new: true,
+    }
+  );
+
+  if (session) {
+    await MobileAuthCode.deleteMany({
+      refreshSession: session._id,
+    });
+  }
+
+  return {
+    message: 'Mobile session logged out successfully.',
+  };
+}
+
+// ==========================================
+// 6. Revoke session from authenticated web logout
+// ==========================================
+
+export async function revokeMobileSessionById(
+  sessionId,
+  userId
+) {
+  const session = await RefreshToken.findOneAndUpdate(
+    {
+      _id: sessionId,
+      user: userId,
+      revokedAt: null,
+    },
+    {
+      $set: {
+        revokedAt: new Date(),
+      },
+    },
+    {
+      new: true,
+    }
+  );
+
+  if (session) {
+    await MobileAuthCode.deleteMany({
+      refreshSession: session._id,
+    });
+  }
+
+  return {
+    message: 'Session revoked successfully.',
+  };
+}
+

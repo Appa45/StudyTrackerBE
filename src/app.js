@@ -35,6 +35,10 @@ import {
   notFoundHandler,
 } from "./middleware/error.middleware.js";
 
+// ==========================================
+// EXPRESS APPLICATION
+// ==========================================
+
 export const app = express();
 
 app.disable("x-powered-by");
@@ -62,7 +66,11 @@ const allowedOrigins = new Set(
   [
     env.clientUrl,
     process.env.CLIENT_URL,
+
+    // Production frontend
     "https://studytrack-frontend-phi.vercel.app",
+
+    // Local frontend
     "http://localhost:3000",
   ]
     .map(normalizeOrigin)
@@ -75,22 +83,31 @@ const allowedOrigins = new Set(
 
 const corsOptions = {
   origin(origin, callback) {
-    // Allow server-to-server requests and Postman
+    // Allow native applications, Postman
+    // and server-to-server requests
     if (!origin || allowedOrigins.has(origin)) {
       return callback(null, true);
     }
 
-    console.error("CORS rejected origin:", origin);
-
-    return callback(
-      new Error(`Origin not allowed by CORS: ${origin}`)
+    console.error(
+      "CORS rejected origin:",
+      origin
     );
+
+    const error = new Error(
+      "Request origin is not allowed."
+    );
+
+    error.statusCode = 403;
+
+    return callback(error);
   },
 
   credentials: true,
 
   methods: [
     "GET",
+    "HEAD",
     "POST",
     "PUT",
     "PATCH",
@@ -111,10 +128,17 @@ const corsOptions = {
 // ==========================================
 
 app.use(helmet());
+
 app.use(cors(corsOptions));
 
-app.use(express.json({ limit: "100kb" }));
+// Parse JSON request bodies
+app.use(
+  express.json({
+    limit: "100kb",
+  })
+);
 
+// Required for mobile WebView session restoration
 app.use(
   express.urlencoded({
     extended: false,
@@ -122,7 +146,48 @@ app.use(
   })
 );
 
+// Required for HTTP-only authentication cookies
 app.use(cookieParser());
+
+// ==========================================
+// BROWSER ORIGIN VALIDATION
+// ==========================================
+
+app.use("/api", (req, res, next) => {
+  const safeMethods = [
+    "GET",
+    "HEAD",
+    "OPTIONS",
+  ];
+
+  if (safeMethods.includes(req.method)) {
+    return next();
+  }
+
+  const origin = req.get("Origin");
+
+  if (origin && !allowedOrigins.has(origin)) {
+    return res.status(403).json({
+      success: false,
+      message: "Request origin is not allowed.",
+    });
+  }
+
+  return next();
+});
+
+// ==========================================
+// AUTHENTICATION RESPONSE CACHE CONTROL
+// ==========================================
+
+app.use("/api/auth", (req, res, next) => {
+  res.setHeader(
+    "Cache-Control",
+    "no-store"
+  );
+
+  return next();
+});
 
 // ==========================================
 // HEALTH CHECK
@@ -137,14 +202,24 @@ app.get("/api/health", (req, res) => {
 });
 
 // ==========================================
+// AUTHENTICATION ROUTES
+// ==========================================
+
+// Includes website and mobile authentication
+app.use("/api/auth", authRoutes);
+
+// ==========================================
 // EXISTING API ROUTES
 // ==========================================
 
-app.use("/api/auth", authRoutes);
 app.use("/api/users", userRoutes);
+
 app.use("/api/topics", topicRoutes);
+
 app.use("/api/dashboard", dashboardRoutes);
+
 app.use("/api/settings", settingsRoutes);
+
 app.use("/api/ai", aiRoutes);
 
 // ==========================================
@@ -169,7 +244,7 @@ app.use("/api", lessonRoutes);
 // GLOBAL ERROR HANDLERS
 // ==========================================
 
-// Always register these after all API routes.
-
+// Always register after all API routes
 app.use(notFoundHandler);
+
 app.use(errorHandler);
