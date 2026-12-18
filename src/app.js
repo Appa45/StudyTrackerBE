@@ -25,6 +25,7 @@ import aiRoutes from "./routes/ai.routes.js";
 
 import classRoutes from "./routes/class.routes.js";
 import videoRoutes from "./routes/video.routes.js";
+import progressRoutes from "./routes/progress.routes.js";
 
 // ==========================================
 // ERROR MIDDLEWARE
@@ -277,7 +278,7 @@ app.use("/api", lessonRoutes);
 // ==========================================
 // GLOBAL ERROR HANDLERS
 // ==========================================
-
+app.use("/api", progressRoutes);
 // Always register after all API routes
 app.use(notFoundHandler);
 
