@@ -2,6 +2,7 @@
 import mongoose from 'mongoose';
 
 import { Class } from '../models/Class.js';
+import { removeImage } from './image.service.js';
 
 // ==========================================
 // COMMON HELPERS
@@ -135,6 +136,17 @@ export async function updateClass(
     teacherId
   );
 
+  if (data.thumbnail !== undefined && data.thumbnail !== classData.thumbnail) {
+    const previous = await Class.findOneAndUpdate(
+      { _id: classId, teacher: teacherId, thumbnail: classData.thumbnail },
+      { $set: data, $unset: { thumbnailPublicId: 1, pendingThumbnail: 1 } },
+      { runValidators: true, projection: { thumbnailPublicId: 1 } }
+    );
+    if (!previous) throw createError('Class changed. Reload and retry.', 409);
+    await removeImage(previous.thumbnailPublicId);
+    return findOwnedClass(classId, teacherId);
+  }
+
   Object.assign(classData, data);
 
   await classData.save();
@@ -150,12 +162,12 @@ export async function deleteClass(
   classId,
   teacherId
 ) {
-  const classData = await findOwnedClass(
-    classId,
-    teacherId
-  );
-
-  await classData.deleteOne();
+  validateId(classId);
+  const classData = await Class.findOneAndDelete({
+    _id: classId, teacher: teacherId,
+  }).select('+thumbnailPublicId');
+  if (!classData) throw createError('Class not found.', 404);
+  await removeImage(classData.thumbnailPublicId);
 
   return {
     message: 'Class deleted successfully.',

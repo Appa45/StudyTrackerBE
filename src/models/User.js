@@ -55,6 +55,10 @@ const userSchema = new mongoose.Schema(
       index: true,
     },
 
+    profileImage: { type: String, default: "" },
+    profileImagePublicId: { type: String, select: false },
+    pendingProfileImage: { type: String, select: false },
+
     phone: {
       type: String,
       trim: true,

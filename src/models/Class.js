@@ -153,6 +153,9 @@ subject: {
       default: '',
     },
 
+    thumbnailPublicId: { type: String, select: false },
+    pendingThumbnail: { type: String, select: false },
+
     teacher: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'User',

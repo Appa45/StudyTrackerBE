@@ -25,6 +25,7 @@ import aiRoutes from "./routes/ai.routes.js";
 
 import classRoutes from "./routes/class.routes.js";
 import videoRoutes from "./routes/video.routes.js";
+import imageRoutes from "./routes/image.routes.js";
 import progressRoutes from "./routes/progress.routes.js";
 
 // ==========================================
@@ -262,6 +263,7 @@ app.use("/api/ai", aiRoutes);
 // ==========================================
 
 app.use("/api", classRoutes);
+app.use("/api", imageRoutes);
 
 // ==========================================
 // CLOUDINARY VIDEO ROUTES

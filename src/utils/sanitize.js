@@ -13,6 +13,7 @@ export function publicUser(user) {
 
     // Profile information
     phone: user.phone ?? '',
+    profileImage: user.profileImage ?? '',
     bio: user.bio ?? '',
     preferredStudyTime: user.preferredStudyTime,
 
