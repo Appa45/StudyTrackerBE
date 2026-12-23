@@ -122,6 +122,23 @@ export async function generateUploadSignature(
 // SAVE UPLOADED VIDEO
 // ==========================================
 
+export function fetchVideoMetadata(publicId) {
+  return cloudinary.api.resource(publicId, {
+    resource_type: 'video',
+    type: 'upload',
+    media_metadata: true,
+  });
+}
+
+export function videoDuration(resource) {
+  const seconds = [resource.duration, resource.video?.duration]
+    .find(value => Number.isFinite(value) && value > 0);
+  if (!seconds) {
+    throw createError('Video duration is unavailable. Please retry saving shortly.', 503);
+  }
+  return seconds;
+}
+
 export async function saveVideo(
   classId,
   moduleId,
@@ -171,13 +188,7 @@ export async function saveVideo(
   let resource;
 
   try {
-    resource = await cloudinary.api.resource(
-      payload.publicId,
-      {
-        resource_type: 'video',
-        type: 'upload',
-      }
-    );
+    resource = await fetchVideoMetadata(payload.publicId);
   } catch (error) {
     if (
       error?.http_code === 404 ||
@@ -220,6 +231,8 @@ export async function saveVideo(
     );
   }
 
+  const duration = videoDuration(resource);
+
   // Generate video thumbnail
   const thumbnail = cloudinary.url(
     resource.public_id,
@@ -250,7 +263,7 @@ export async function saveVideo(
 
     videoType: 'cloudinary',
 
-    duration: resource.duration || 0,
+    duration,
     format: resource.format,
     bytes: resource.bytes,
 
